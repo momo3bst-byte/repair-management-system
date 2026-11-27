@@ -1,0 +1,42 @@
+name: Deploy to Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check tracked environment files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\..*)?$|(^|/)\.dev\.vars$|\.local$' | grep -vE '(^|/)\.env\.example$' >/dev/null; then
+            echo "::error::A local environment file is tracked. Remove it before deployment."
+            exit 1
+          fi
+      - name: Verify frontend configuration
+        run: |
+          test -n "$VITE_SUPABASE_URL" || { echo "Missing GitHub variable VITE_SUPABASE_URL" >&2; exit 1; }
+          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "Missing GitHub variable VITE_SUPABASE_PUBLISHABLE_KEY" >&2; exit 1; }
+      - run: pnpm build
+      - name: Publish Pages site
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=repair-management-system
